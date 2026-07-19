@@ -143,10 +143,8 @@ def _match_url(h_url, urls):
 
 
 def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token):
-    """urls: seznam RAW hotelskih URL-jev iz Google Sheeta. Actor solidcode/booking-scraper
-    ima uradno dokumentirano podporo za checkIn/checkOut/adults/children/childrenAges tudi
-    pri direktnih hotelskih URL-jih (auto-detect page type) — ni več potrebe po ročnem
-    vstavljanju parametrov v URL."""
+    """urls: seznam RAW hotelskih URL-jev iz Google Sheeta. Scrapa SAMO te specifične URL-je
+    (brez dodatnega "search" po kraju/regiji, ki bi lahko vrnil tudi tuje hotele)."""
     out = {}
     run_input = {
         "startUrls":  [u for u in urls if u.startswith("http")],
@@ -157,10 +155,12 @@ def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token):
         "rooms":      1,
         "currency":   "EUR",
         "language":   "en-gb",
-        "maxResults": len(urls),
+        "sortBy":     "price_low",
+        "includeRoomDetails": False,
+        "maxResults": max(100, len(urls) * 2),
     }
     if ages:
-        run_input["childrenAges"] = list(ages)  # obvezno, ko so otroci > 0 (Booking cene glede na starost)
+        run_input["childrenAges"] = [str(a) for a in ages]  # actor pričakuje STRINGE, ne številk
 
     raw = _run_apify(run_input, token, max_items=len(urls) * 2)
     for h in raw:
