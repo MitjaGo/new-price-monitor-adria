@@ -110,17 +110,24 @@ def load_sheet(seg_key):
 def _run_apify(run_input, token, max_items=20):
     hdrs = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
     r = requests.post(f"{APIFY_BASE}/acts/{APIFY_ACTOR}/runs", json=run_input, headers=hdrs, timeout=30)
-    r.raise_for_status()
+    if not r.ok:
+        # Pokaži pravi razlog (npr. actor ne obstaja / ni dostopa / napačen input) namesto tihega "ni podatkov".
+        raise RuntimeError(f"Apify API {r.status_code}: {r.text[:300]}")
     data       = r.json()["data"]
     run_id     = data["id"]
     dataset_id = data["defaultDatasetId"]
+    status = "RUNNING"
     for _ in range(60):
         time.sleep(5)
-        status = requests.get(f"{APIFY_BASE}/actor-runs/{run_id}", headers=hdrs, timeout=15).json()["data"]["status"]
+        status_data = requests.get(f"{APIFY_BASE}/actor-runs/{run_id}", headers=hdrs, timeout=15).json()["data"]
+        status = status_data["status"]
         if status == "SUCCEEDED":
             break
         if status in ("FAILED", "ABORTED", "TIMED-OUT"):
-            return []
+            msg = status_data.get("statusMessage") or "(brez dodatnega sporočila)"
+            raise RuntimeError(f"Apify run {status}: {msg} — preveri Apify konzolo, run_id={run_id}")
+    else:
+        raise RuntimeError(f"Apify run se ni zaključil v 5 minutah (zadnji status: {status}, run_id={run_id})")
     raw = requests.get(f"{APIFY_BASE}/datasets/{dataset_id}/items", headers=hdrs,
                        params={"format": "json", "clean": "true", "limit": max_items}, timeout=20).json()
     return raw if isinstance(raw, list) else []
