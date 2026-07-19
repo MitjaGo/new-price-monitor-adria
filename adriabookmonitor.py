@@ -142,11 +142,14 @@ def _match_url(h_url, urls):
     return None
 
 
-def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token):
-    """urls: seznam RAW hotelskih URL-jev iz Google Sheeta. Scrapa SAMO te specifične URL-je
-    (brez dodatnega "search" po kraju/regiji, ki bi lahko vrnil tudi tuje hotele)."""
+def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token, destination="Ankaran, Slovenia"):
+    """urls: seznam RAW hotelskih URL-jev iz Google Sheeta. 'search' je vrnjen nazaj, ker
+    empirično brez njega actor vrne SAMO statične metapodatke (ime/zvezdice/naslov), price pa
+    ostane null. Dodatni hoteli iz drugih krajev, ki bi jih 'search' morda vrnil, se NE prikažejo
+    v tabeli — _match_url spodaj filtrira izključno na URL-je iz tvojega Google Sheeta."""
     out = {}
     run_input = {
+        "search":     destination,
         "startUrls":  [u for u in urls if u.startswith("http")],
         "checkIn":    checkin.strftime("%Y-%m-%d"),
         "checkOut":   checkout.strftime("%Y-%m-%d"),
@@ -163,6 +166,7 @@ def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token):
         run_input["childrenAges"] = [str(a) for a in ages]  # actor pričakuje STRINGE, ne številk
 
     raw = _run_apify(run_input, token, max_items=len(urls) * 2)
+    n_priced = 0
     for h in raw:
         if not isinstance(h, dict):
             continue
@@ -178,6 +182,7 @@ def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token):
 
         if price <= 0:
             continue
+        n_priced += 1
         matched = _match_url(h_url, urls)
         if not matched:
             continue
@@ -185,6 +190,12 @@ def _apify_single_run(urls, checkin, checkout, adults, ages, nights, token):
             out[matched] = [{"price_eur": price, "per_night": per_night,
                              "stars": stars, "rating": rating,
                              "meal_plan": meal_plan, "source": "apify_live"}]
+
+    if raw and n_priced == 0:
+        st.warning(f"⚠️ Actor je vrnil {len(raw)} zapisov, a NOBEDEN ni imel cene "
+                   f"(vsi 'price' = null). To ni napaka naše kode — actor sam ni pridobil cen "
+                   f"za te datume/zasedbo. Preveri v Apify konzoli surov JSON izpis tega runa.")
+
     return out
 
 
@@ -555,3 +566,4 @@ for tab, seg_key in zip(seg_tabs, selected_segments):
   &nbsp;&nbsp;<span style="font-size:0.8rem;color:#666;">{seg['description']}</span>
 </div>""")
         render_segment(all_data[seg_key], seg_key, t_label)
+
